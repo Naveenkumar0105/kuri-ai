@@ -107,7 +107,17 @@ export async function DELETE(_req: Request, { params }: { params: Promise<{ id: 
             return NextResponse.json({ error: "Only the task creator or space owner can delete this task" }, { status: 403 });
         }
 
-        await prisma.task.delete({ where: { id } });
+        const { count } = await prisma.task.deleteMany({
+            where: {
+                id,
+                OR: [
+                    { userId: session.user.id, sharedSpaceId: null },
+                    { userId: session.user.id, sharedSpace: { members: { some: { userId: session.user.id } } } },
+                    { sharedSpace: { members: { some: { userId: session.user.id, role: "OWNER" } } } },
+                ],
+            },
+        });
+        if (!count) return NextResponse.json({ error: "Task is no longer available" }, { status: 403 });
         if (task.sharedSpaceId) {
             await prisma.taskActivity.create({
                 data: {
