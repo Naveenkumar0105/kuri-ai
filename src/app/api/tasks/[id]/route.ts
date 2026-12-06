@@ -55,11 +55,25 @@ export async function PUT(req: Request, { params }: { params: Promise<{ id: stri
             data.claimedAt = new Date();
         }
 
-        const task = await prisma.task.update({
-            where: { id },
-            data,
-            include: taskPeople,
-        });
+        let task;
+        try {
+            task = await prisma.task.update({
+                where: {
+                    id,
+                    OR: [
+                        { userId: session.user.id, sharedSpaceId: null },
+                        { sharedSpace: { members: { some: { userId: session.user.id } } } },
+                    ],
+                },
+                data,
+                include: taskPeople,
+            });
+        } catch (error) {
+            if (error instanceof Prisma.PrismaClientKnownRequestError && error.code === "P2025") {
+                return NextResponse.json({ error: "Task is no longer available" }, { status: 403 });
+            }
+            throw error;
+        }
 
         if (current.sharedSpaceId) {
             let activityType: string | null = null;
